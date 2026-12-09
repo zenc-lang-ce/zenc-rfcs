@@ -356,6 +356,10 @@ This is a breaking change for 0.6:
 - **Vale** and **Swift** check at run time (in debug builds) that a borrowed container is not
   modified; **Hylo** and **Swift** limit borrows to a block.
 - **Generational handles** are common in C, game engines and ECS libraries (slotmap in Rust).
+- **Ship** and **OxCaml** mark values as `local` or `global`: a `local` value cannot escape, so
+  it cannot be returned as `global`, stored in a `global` struct or captured by a closure that
+  outlives the call. The check follows data flow ("returns `user`, which may be local") and needs
+  no lifetimes; a mode variable ties a result to one argument.
 
 ## 7. Unresolved Questions
 
@@ -380,4 +384,23 @@ This is a breaking change for 0.6:
 - **`take` / `replace`** helpers to move a value out of a slot, leaving another in its place?
 - **Typed handles:** `Handle<T>`, so a handle cannot be used with a pool of another type?
 - **`ref` bindings:** `match` already has `Some(ref v)`; should it produce a `lent T`?
+- **Escaping borrows:** rule 5 of section 3.2 allows `lent` in fields, and section 3.3 does not
+  track a borrow stored there. Should a `lent` instead be unable to escape, as a `local` value
+  in Ship? A value that comes from a `lent` is a `lent`; it can be passed as a `lent` argument
+  and returned as `-> lent T`, but not stored in a field of a struct that owns its fields, nor
+  captured by a closure that is stored or returned (such a closure would be a `lent` itself).
+  References that must be stored use handles (section 3.4). Starting with the restriction and
+  lifting it later breaks nothing; adding it after 0.6 would.
+- **Source of a returned borrow:** section 3.3 knows where `players.get(i)` comes from, but not
+  where a free function's result does:
+  ```zc
+  fn find(w: lent World, name: string) -> lent Player { ... }
+  let p = find(world, "x");   // borrows from `world`?
+  world.players.push(q);      // should invalidate `p`
+  ```
+  The compiler could infer it from the body, as it infers `@invalidates`: a returned `lent`
+  must come from a `lent` parameter or from `self`, the function records which ones, and at
+  the call site the borrow takes the matching arguments as its source. Returning a borrow of a
+  local would be an error. This is the "borrows tied to their source" of section 3.6, inferred
+  instead of written in the signature. Part of 0.6, or later?
 - **Threads:** out of scope; a borrow shared with another thread is not tracked.
